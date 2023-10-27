@@ -1,6 +1,5 @@
+datasets~=2.14.5
+evaluate
 protobuf
-datasets~=2.3.2
 rouge_score~=0.1.2
 sentencepiece
-onnx
-onnx-graphsurgeon

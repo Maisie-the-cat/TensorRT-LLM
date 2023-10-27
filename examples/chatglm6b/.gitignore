@@ -1,7 +1,5 @@
 __pycache__/
-ftModel/
 pyTorchModel/
 trtModel/
+dataset/
 .vscode/
-*.nsys-rep
-*.npy
