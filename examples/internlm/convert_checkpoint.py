@@ -841,17 +841,15 @@ def convert_hf_internlm(hf_model,
     num_key_value_heads = hf_model.config.num_attention_heads
     mha_mode = (num_key_value_heads == num_attention_heads)
 
-    layers_per_pipeline_stage = hf_model.config.num_hidden_layers // mapping.pp_size
-    layers_range = list(
-        range(mapping.pp_rank * layers_per_pipeline_stage,
-              (mapping.pp_rank + 1) * layers_per_pipeline_stage, 1))
+    num_hidden_layers = hf_model.config.num_hidden_layers
+    layers_range = mapping.pp_layers(num_hidden_layers)
 
     if moe_config and moe_config.has_moe():
         rank_experts = list(range(moe_config.num_experts))
         if moe_config.tp_mode == moe_config.ParallelismMode.EXPERT_PARALLEL:
             rank_experts = mapping.ep_experts(moe_config.num_experts)
 
-        for l in range(hf_model.config.num_hidden_layers):
+        for l in range(num_hidden_layers):
             for suffix in ["w1", "w2", "w3"]:
                 model_params[f'model.layers.{l}.block_sparse_moe.experts.{suffix}.weight'] = \
                             torch.stack(list(model_params[f'model.layers.{l}.block_sparse_moe.experts.{expert}.{suffix}.weight']
@@ -872,12 +870,10 @@ def convert_hf_internlm(hf_model,
             model_params[
                 f'model.layers.{l}.block_sparse_moe.experts.w2.weight'] = w2
 
-    for l in range(hf_model.config.num_hidden_layers):
-        if l not in layers_range:
-            continue
+    for l in layers_range:
+        layer_idx = l - layers_range[0]
         prefix = f'model.layers.{l}.'
-        idx = int(l) - mapping.pp_rank * layers_per_pipeline_stage
-        tllm_prex = f'transformer.layers.{idx}.'
+        tllm_prex = f'transformer.layers.{layer_idx}.'
 
         q_weight = get_weight(model_params, prefix + 'self_attn.q_proj', dtype)
         k_weight = get_weight(model_params, prefix + 'self_attn.k_proj', dtype)
@@ -1183,7 +1179,7 @@ def convert_hf_internlm(hf_model,
 
         weights['lm_head.weight'] = split_matrix_tp(lm_head_weights,
                                                     tensor_parallel,
-                                                    rank,
+                                                    mapping.tp_rank,
                                                     dim=0)
 
         ln_f_w = get_weight(model_params, 'model.norm', dtype)
