@@ -20,12 +20,13 @@
 #include <sstream>
 
 #include "Enums.h"
+#include "KernelParams.h"
 #include "KernelTraits.h"
 #include "trtllm/gen/DtypeDecl.h"
 #include "trtllm/gen/SfLayoutDecl.h"
 #ifndef TLLM_GEN_EXPORT_INTERFACE
-#include <trtllm/gen/CudaRunner.h>
-#include <trtllm/gen/GenCtx.h>
+#include "trtllm/gen/CudaRunner.h"
+#include "trtllm/gen/GenCtx.h"
 #else
 #include <iostream>
 
@@ -142,8 +143,6 @@ struct GemmOptions
     int mNumStagesMma{1};
     // The depth of the work id pipeline.
     int mNumStagesWorkId{2};
-    // Warmup steps.
-    int mNumWarmUpSteps{0};
     // Whether to output debug tensors.
     bool mOutputDebugTensors{false};
     // Reorder rows/cols in the A matrix for the better memory accesses in the M-major epilogue.
@@ -166,6 +165,10 @@ struct GemmOptions
     bool mUseCustomMmaSchedule{false};
     // Use DeepSeek Fp8.
     bool mUseDeepSeekFp8{false};
+    // Apply per-token scales from A
+    bool mUsePerTokenSfA{false};
+    // Apply per-token scales from B
+    bool mUsePerTokenSfB{false};
     // Use TMA to store the result.
     bool mUseTmaStore{true};
     // Use two different warps for A and B matrix load.
@@ -287,6 +290,8 @@ inline std::string dumpOptions(GemmOptions const& options)
     ss << "mUseUnrollLoop2xForMma=" << options.mUseUnrollLoop2xForMma << "," << std::endl;
     ss << "mUseCustomMmaSchedule=" << options.mUseCustomMmaSchedule << "," << std::endl;
     ss << "mUseDeepSeekFp8=" << options.mUseDeepSeekFp8 << "," << std::endl;
+    ss << "mUsePerTokenSfA=" << options.mUsePerTokenSfA << "," << std::endl;
+    ss << "mUsePerTokenSfB=" << options.mUsePerTokenSfB << "," << std::endl;
     ss << "mUseTmaStore=" << options.mUseTmaStore << "," << std::endl;
     ss << "mUseTwoTmaLoadWarps=" << options.mUseTwoTmaLoadWarps << "," << std::endl;
     ss << "mUseTwoMmaWarps=" << options.mUseTwoMmaWarps << "," << std::endl;
@@ -710,7 +715,8 @@ inline bool checkAndUpdateGemmOptions(
             options.mTileN, options.mTileK, options.mEpilogueTileM, options.mEpilogueTileN, options.mNumStages,
             options.mNumStagesMma, options.mNumSlicesForSplitK, options.mNumSlicesForSliceK, options.mSplitK,
             options.mUseTmaStore, options.mTransposeMmaOutput, options.mAllReduceAlgo,
-            options.mTileScheduler == TileScheduler::Persistent, options.mUseDeepSeekFp8);
+            options.mTileScheduler == TileScheduler::Persistent, options.mUseDeepSeekFp8, options.mUsePerTokenSfA,
+            options.mUsePerTokenSfB);
     }
 
     return true;
@@ -725,8 +731,8 @@ inline bool checkAndUpdateGemmOptions(
 #undef TLLM_CHECK_ERROR
 #undef TLLM_CHECK_ERROR_FMT
 #undef TLLM_CHECK_WARNING
-#undef TLLM_LOG_ERROR
 #undef TLLM_LOG_WARNING
 #undef TLLM_LOG_INFO
+#undef TLLM_LOG_ERROR
 
 #endif // TLLM_GEN_EXPORT_INTERFACE

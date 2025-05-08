@@ -121,7 +121,8 @@ public:
     KernelTraits(tg::Dtype dtypeElt, tg::Dtype dtypeC, tg::Dtype dtypeAcc, int32_t tileM, int32_t tileN, int32_t tileK,
         int32_t epilogueTileM, int32_t epilogueTileN, int32_t numStages, int32_t numStagesMma,
         int32_t numSlicesForSplitK, int32_t numSlicesForSliceK, SplitK splitK, bool useTmaStore,
-        bool transposeMmaOutput, AllReduceAlgo allReduceAlgo, bool usePersistentScheduler, bool useDeepSeekFp8)
+        bool transposeMmaOutput, AllReduceAlgo allReduceAlgo, bool usePersistentScheduler, bool useDeepSeekFp8,
+        bool usePerTokenSfA, bool usePerTokenSfB)
     {
         //
         // SMEM
@@ -134,6 +135,7 @@ public:
             // [gmemC1       ] (1024B aligned) (if needed)
             // [rowMax       ] (16B aligned) (if needed)
             // [sliceK       ] (16B aligned) (if needed)
+            // [per-token SF ] (16B aligned) (if needed)
             //
             // SMEM for smemA and smemB might be repurposed and used for gmemC0 and gmemC1:
             //
@@ -267,6 +269,19 @@ public:
 
                 // Add info.
                 numBytesAndAlignmentPerSmemChunk.emplace_back(std::make_pair(numBytesSmemTile, numBytesAlignmentTile));
+                firstChunkReuseSmem.emplace_back(false);
+            }
+
+            // Per-token Scale Factors
+            {
+                // Number of bytes for per-token scale factors
+                auto const numBytesSmemPerTokenSf
+                    = (usePerTokenSfA ? (tileM) * sizeof(float) : 0) + (usePerTokenSfB ? (tileN) * sizeof(float) : 0);
+                // Number of bytes alignment for per-token scale factors
+                auto const numBytesAlignmentPerTokenSf = 16;
+                // Add info.
+                numBytesAndAlignmentPerSmemChunk.emplace_back(
+                    std::make_pair(numBytesSmemPerTokenSf, numBytesAlignmentPerTokenSf));
                 firstChunkReuseSmem.emplace_back(false);
             }
 
@@ -422,6 +437,13 @@ inline int32_t getSmemOffsetRowMax(KernelTraits traits)
 inline int32_t getSmemOffsetSliceK(KernelTraits traits)
 {
     return traits.mSmemAllocatorHelper.getChunkOffset(6);
+}
+
+////////////////////////////////////////////////////////////////////////////////////////////////////
+
+inline int32_t getSmemOffsetPerTokenSf(KernelTraits traits)
+{
+    return traits.mSmemAllocatorHelper.getChunkOffset(7);
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////
